@@ -195,3 +195,41 @@ class DecimalScaleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExactShapesTest(unittest.TestCase):
+    def test_ladder_requires_exact_bytes(self):
+        for lo, hi in [(0, 1.5), (True, 5), (-1, 0), (0, 300), ("a", 5), (0, 2 ** 64), (0.0, 1)]:
+            with self.assertRaises(ValueError):
+                tool.ladder(lo, hi)
+        self.assertEqual(tool.ladder(0, 19), 10 ** 19)
+        with self.assertRaises(tool.Rule):
+            tool.ladder(3, 2)
+
+    def test_rules_require_exact_words(self):
+        cases = [
+            tool.mkcase(tool.FLOOR, "e", lo=0, hi=1, x=-5, idx=1),
+            tool.mkcase(tool.FLOOR, "e", lo=0, hi=1, x=1.5, idx=1),
+            tool.mkcase(tool.FLOOR, "e", lo=0, hi=1, x=100, idx=-1),
+            tool.mkcase(tool.FLOOR, "e", lo=0, hi=1, x=100, idx=True),
+            tool.mkcase(tool.MULFLOOR, "e", lo=0, hi=1, x=-1, idx=1, m=2),
+            tool.mkcase(tool.MULFLOOR, "e", lo=1.5, hi=1, x=7, idx=0, m=3),
+            tool.mkcase(tool.CEIL, "e", lo=0, hi=1, x=100, idx=1, d=-1),
+            tool.mkcase(tool.CEIL, "e", lo=0, hi=1, x=100, idx=1, d=1.5),
+            tool.mkcase(tool.ROUNDED, "e", lo=0, hi=1, x=100, idx=1, d=3, flag=1.0),
+            tool.mkcase(tool.ENTRY, "e", lo=0, hi=1, flag="x", a=1, b=1, idx=0, entries=[(0, 1)] * 5),
+            tool.mkcase(tool.ENTRY, "e", lo=0, hi=1, flag=0, a=1, b=1, idx=0, entries={0: (0, 1)}),
+            tool.mkcase(tool.ENTRY, "e", lo=0, hi=1, flag=0, a=1, b=1, idx=4, entries=[(0, 1)]),
+            tool.mkcase(tool.ENTRY, "e", lo=0, hi=1, flag=0, a=1, b=1, idx=0, entries=[(1.5, 1)] * 5),
+            tool.mkcase(tool.POW, "e", lo=0.0, hi=1),
+        ]
+        for case in cases:
+            with self.assertRaises(ValueError):
+                tool.rule_run(case)
+
+    def test_exact_cases_unchanged(self):
+        self.assertEqual(tool.rule_run(tool.mkcase(tool.FLOOR, "e", lo=0, hi=1, x=100, idx=1)), ("ret", 10))
+        self.assertEqual(tool.rule_run(tool.mkcase(tool.MULFLOOR, "e", lo=9, hi=1, x=7, idx=0, m=3)), ("pair", 1, 21))
+        self.assertEqual(tool.rule_run(tool.mkcase(tool.CEIL, "e", lo=0, hi=2, x=5, idx=4, d=0)), (tool.KIND_PANIC, "index"))
+        entries = [(0, 11), (3, 22), (1, 33), (2, 44), (1, 55)]
+        self.assertEqual(tool.rule_run(tool.mkcase(tool.ENTRY, "e", lo=1, hi=3, flag=0, a=6, b=7, idx=2, entries=entries)), ("out", 1, 1, 700))

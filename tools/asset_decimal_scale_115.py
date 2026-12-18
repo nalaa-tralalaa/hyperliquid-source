@@ -62,8 +62,31 @@ class Rule(Exception):
     """A panic or divide fault named by the rule list."""
 
 
+def _exact_byte(value, name):
+    if type(value) is not int or not 0 <= value <= 0xFF:
+        raise ValueError("%s is not an exact u8 byte: %r" % (name, value))
+    return value
+
+
+def _exact_word(value, name):
+    if type(value) is not int or not 0 <= value <= TOP:
+        raise ValueError("%s is not an exact u64 word: %r" % (name, value))
+    return value
+
+
+def _exact_entries(value):
+    if type(value) is not list or len(value) != ENTRY_COUNT:
+        raise ValueError("entries is not an exact list of %d pairs: %r" % (ENTRY_COUNT, value))
+    for entry in value:
+        if type(entry) is not tuple or len(entry) != 2:
+            raise ValueError("entry is not an exact pair: %r" % (entry,))
+        _exact_word(entry[0], "entry key")
+        _exact_word(entry[1], "entry other")
+    return value
+
+
 def ladder(low, high):
-    diff = high - low
+    diff = _exact_byte(high, "hi") - _exact_byte(low, "lo")
     if diff < 0 or diff > 19:
         raise Rule("ladder")
     return 10 ** diff
@@ -76,18 +99,24 @@ def rule_pow(case, v):
 
 
 def rule_floor(case, v):
-    if case["idx"] >= RECORDS:
+    idx = _exact_word(case["idx"], "idx")
+    x = _exact_word(case["x"], "x")
+    if idx >= RECORDS:
         raise Rule("index")
-    return ("ret", case["x"] // ladder(case["lo"], case["hi"]))
+    return ("ret", x // ladder(case["lo"], case["hi"]))
 
 
 def rule_mulfloor(case, v):
+    _exact_byte(case["lo"], "lo")
+    _exact_byte(case["hi"], "hi")
+    idx = _exact_word(case["idx"], "idx")
+    x = _exact_word(case["x"], "x")
+    m = _exact_word(case["m"], "m")
     power = 1
-    if case["idx"] != 0:
-        if case["idx"] >= RECORDS:
+    if idx != 0:
+        if idx >= RECORDS:
             raise Rule("index")
         power = ladder(case["lo"], case["hi"])
-    x, m = case["x"], case["m"]
     if x * m <= TOP:
         return ("pair", 1, x * m // power)
     wrapped = (x // power) * m
@@ -95,37 +124,51 @@ def rule_mulfloor(case, v):
 
 
 def rule_entry(case, v):
-    if case["idx"] >= ENTRY_COUNT:
+    _exact_byte(case["lo"], "lo")
+    _exact_byte(case["hi"], "hi")
+    idx = _exact_word(case["idx"], "idx")
+    flag = _exact_word(case["flag"], "flag")
+    a = _exact_word(case["a"], "a")
+    b = _exact_word(case["b"], "b")
+    entries = _exact_entries(case["entries"])
+    if idx >= ENTRY_COUNT:
         raise Rule("slice")
-    key, other = case["entries"][case["idx"]]
-    if case["flag"] & 0xFF:
-        product = case["a"] * case["b"]
+    key, other = entries[idx]
+    if flag & 0xFF:
+        product = a * b
         return ("out", other, int(product <= TOP), product & TOP)
     if key >= RECORDS:
         raise Rule("index")
-    product = case["b"] * ladder(case["lo"], case["hi"])
+    product = b * ladder(case["lo"], case["hi"])
     return ("out", key, int(product <= TOP), product & TOP)
 
 
 def rule_ceil(case, v):
-    if case["idx"] >= RECORDS:
+    idx = _exact_word(case["idx"], "idx")
+    x = _exact_word(case["x"], "x")
+    d = _exact_word(case["d"], "d")
+    if idx >= RECORDS:
         raise Rule("index")
     power = ladder(case["lo"], case["hi"])
-    if case["d"] == 0:
+    if d == 0:
         raise Rule("divide")
-    whole, rest = divmod(case["x"] * power, case["d"])
+    whole, rest = divmod(x * power, d)
     total = whole + (1 if rest else 0)
     return ("ret", total if total <= TOP else 0)
 
 
 def rule_rounded(case, v):
-    if case["idx"] >= RECORDS:
+    idx = _exact_word(case["idx"], "idx")
+    x = _exact_word(case["x"], "x")
+    d = _exact_word(case["d"], "d")
+    flag = _exact_word(case["flag"], "flag")
+    if idx >= RECORDS:
         raise Rule("index")
     power = ladder(case["lo"], case["hi"])
-    if case["d"] == 0:
+    if d == 0:
         raise Rule("divide")
-    whole, rest = divmod(case["x"] * power, case["d"])
-    if case["flag"] & 0xFF and rest:
+    whole, rest = divmod(x * power, d)
+    if flag & 0xFF and rest:
         whole += 1
     return ("pair", int(whole <= TOP), whole & TOP)
 
@@ -234,6 +277,8 @@ class Harness:
 
 
 def rule_run(case, variant=None):
+    if type(case) is not dict:
+        raise ValueError("case is not an exact dict: %r" % (case,))
     try:
         if variant is None:
             return RULES[case["target"]](case, None)
